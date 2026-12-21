@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "server:dev": "node --watch server/src/index.js",
     "server:start": "node server/src/index.js",
-    "db:migrate": "node server/src/db/migrate.js"
+    "db:migrate": "node server/src/db/migrate.js",
+    "test": "node server/test/application.integration.test.js"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",

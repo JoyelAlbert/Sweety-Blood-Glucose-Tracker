@@ -34,7 +34,7 @@ export async function getReport(userId, startDate, endDateExclusive, includeRead
      SELECT
        max(glucose_mg_dl)::integer AS highest,
        min(glucose_mg_dl)::integer AS lowest,
-       round(avg(glucose_mg_dl)::numeric, 1) AS average,
+       round(avg(glucose_mg_dl)::numeric, 1)::double precision AS average,
        count(*)::integer AS "totalCount",
        ${detailsProjection}
      FROM scoped_readings`,

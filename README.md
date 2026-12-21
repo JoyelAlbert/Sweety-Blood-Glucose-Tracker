@@ -17,14 +17,14 @@ Sweety is a blood glucose tracking application built with React, Express, and Po
 
 1. Install dependencies with `npm install`.
 2. Create a PostgreSQL database for Sweety.
-3. Set `DATABASE_URL` in the process environment to its connection string.
-4. Set `JWT_SECRET` in the process environment to a private random value of at least 32 bytes.
+3. Set `DATABASE_URL` in the root `.env` file or process environment to its connection string.
+4. Set `JWT_SECRET` in the root `.env` file or process environment to a private random value of at least 32 bytes.
 5. Optionally set `PORT` (defaults to `3001`) and `FRONTEND_ORIGIN` (defaults to `http://localhost:5173`).
 6. Apply migrations with `npm run db:migrate`.
 7. Start the API with `npm run server:dev`.
 8. In another terminal, start the frontend with `npm run dev`.
 
-Do not commit credentials or JWT secrets.
+The API and migration runner load variables from the root `.env` file. Do not commit credentials or JWT secrets.
 
 ## API overview
 

@@ -1,144 +1,142 @@
-import { useEffect, useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+﻿import { useEffect, useState } from 'react'
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import './App.css'
 
-function App() {
-  const [count, setCount] = useState(0)
-  const [apiStatus, setApiStatus] = useState('Checking backend…')
+async function request(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...options.headers },
+    credentials: 'same-origin',
+  })
+  const payload = response.status === 204 ? null : await response.json()
+  if (!response.ok) throw new Error(payload?.error?.message ?? 'Request failed')
+  return payload
+}
+
+function AuthPage({ mode, onAuthenticated }) {
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [error, setError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const isRegistering = mode === 'register'
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+    if (isRegistering && password !== confirmPassword) {
+      setError('Passwords do not match')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      const { user } = await request(`/api/auth/${mode}`, {
+        method: 'POST',
+        body: JSON.stringify({ email, password }),
+      })
+      onAuthenticated(user)
+      navigate('/dashboard', { replace: true })
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <section className="auth-card" aria-labelledby="auth-title">
+        <p className="eyebrow">SWEETY · BLOOD GLUCOSE TRACKER</p>
+        <h1 id="auth-title">{isRegistering ? 'Create your account' : 'Welcome back'}</h1>
+        <p className="intro">Keep your glucose readings organized in one place.</p>
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="email">Email</label>
+          <input id="email" name="email" type="email" autoComplete="email" required maxLength="254" value={email} onChange={(event) => setEmail(event.target.value)} />
+          <label htmlFor="password">Password</label>
+          <input id="password" name="password" type="password" autoComplete={isRegistering ? 'new-password' : 'current-password'} required minLength="8" maxLength="72" value={password} onChange={(event) => setPassword(event.target.value)} />
+          {isRegistering && (
+            <>
+              <label htmlFor="confirm-password">Confirm password</label>
+              <input id="confirm-password" name="confirm-password" type="password" autoComplete="new-password" required minLength="8" maxLength="72" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+            </>
+          )}
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="primary-button" type="submit" disabled={submitting}>
+            {submitting ? 'Please wait…' : isRegistering ? 'Create account' : 'Log in'}
+          </button>
+        </form>
+        <p className="switch-auth">
+          {isRegistering ? 'Already have an account?' : 'New to Sweety?'}{' '}
+          <Link to={isRegistering ? '/login' : '/register'}>{isRegistering ? 'Log in' : 'Create an account'}</Link>
+        </p>
+      </section>
+    </main>
+  )
+}
+
+function Dashboard({ user, onLogout }) {
+  const navigate = useNavigate()
+  const [loggingOut, setLoggingOut] = useState(false)
+
+  async function handleLogout() {
+    setLoggingOut(true)
+    try {
+      await request('/api/auth/logout', { method: 'POST' })
+      onLogout()
+      navigate('/login', { replace: true })
+    } finally {
+      setLoggingOut(false)
+    }
+  }
+
+  return (
+    <main className="dashboard-shell">
+      <header className="topbar">
+        <Link className="brand" to="/dashboard">Sweety</Link>
+        <button className="quiet-button" type="button" onClick={handleLogout} disabled={loggingOut}>
+          {loggingOut ? 'Logging out…' : 'Log out'}
+        </button>
+      </header>
+      <section className="welcome-card">
+        <p className="eyebrow">YOUR HEALTH, AT A GLANCE</p>
+        <h1>Welcome to Sweety</h1>
+        <p>Signed in as <strong>{user.email}</strong>.</p>
+        <div className="phase-note">Your secure account is ready. Reading management is coming in the next phase.</div>
+      </section>
+    </main>
+  )
+}
+
+function AppRoutes() {
+  const [user, setUser] = useState(null)
+  const [checking, setChecking] = useState(true)
 
   useEffect(() => {
     let active = true
-
-    fetch('/api/health')
-      .then((response) => {
-        if (!response.ok) throw new Error('Backend is unavailable')
-        return response.json()
-      })
-      .then((health) => {
-        if (active) setApiStatus(health.database === 'connected' ? 'Backend and database connected' : 'Backend connected')
-      })
-      .catch(() => {
-        if (active) setApiStatus('Backend connection unavailable')
-      })
-
-    return () => {
-      active = false
-    }
+    request('/api/auth/me')
+      .then(({ user: currentUser }) => { if (active) setUser(currentUser) })
+      .catch(() => { if (active) setUser(null) })
+      .finally(() => { if (active) setChecking(false) })
+    return () => { active = false }
   }, [])
 
+  if (checking) return <main className="loading" role="status">Checking your session…</main>
+
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-        <p role="status" aria-live="polite">{apiStatus}</p>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+    <Routes>
+      <Route path="/" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
+      <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
+      <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
+      <Route path="/dashboard" element={user ? <Dashboard user={user} onLogout={() => setUser(null)} /> : <Navigate to="/login" replace />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
   )
+}
+
+function App() {
+  return <BrowserRouter><AppRoutes /></BrowserRouter>
 }
 
 export default App

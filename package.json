@@ -11,6 +11,7 @@
     "server:dev": "node --watch server/src/index.js",
     "server:start": "node server/src/index.js",
     "db:migrate": "node server/src/db/migrate.js",
+    "db:seed": "node server/src/db/seed.js",
     "test": "node server/test/application.integration.test.js && vitest run"
   },
   "dependencies": {

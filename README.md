@@ -1,50 +1,144 @@
-﻿# Sweety
+﻿# Sweety — Blood Glucose Tracker
 
-Sweety is a blood glucose tracking application built with React, Express, and PostgreSQL.
+Sweety is a full-stack blood glucose tracker built with React, Express, and PostgreSQL. Users can register, log in, manage readings, and review daily and monthly summaries.
 
 ## Architecture
 
-- `src/` contains the React frontend and protected client routes.
-- `server/src/` contains the Express API, authentication and reading routes, report services, repositories, middleware, and PostgreSQL pool.
-- `server/migrations/` contains ordered PostgreSQL SQL migrations.
-- The Vite development server proxies `/api` requests to the API on port 3001.
-- Authentication uses bcrypt password hashes and a signed JWT stored in an HttpOnly cookie.
+- `src/` — React UI, client-side routes, forms, history, and report views.
+- `server/src/routes/` — authentication, reading, and report HTTP endpoints.
+- `server/src/readings/` and `server/src/reports/` — validation, business rules, and data access.
+- `server/src/db/` — PostgreSQL pool, migration runner, and demo seed script.
+- `server/migrations/` — ordered PostgreSQL schema migrations.
+- Vite proxies `/api` requests to the Express API during local development.
+- Passwords are bcrypt hashes. JWTs are signed and sent in an HttpOnly cookie.
 
-## Requirements and local setup
+## Database schema
 
-- Node.js 20.19+ or 22.12+
-- PostgreSQL 13+
+### `users`
 
-1. Install dependencies with `npm install`.
-2. Create a PostgreSQL database for Sweety.
-3. Set `DATABASE_URL` in the root `.env` file or process environment to its connection string.
-4. Set `JWT_SECRET` in the root `.env` file or process environment to a private random value of at least 32 bytes.
-5. Optionally set `PORT` (defaults to `3001`) and `FRONTEND_ORIGIN` (defaults to `http://localhost:5173`).
-6. Apply migrations with `npm run db:migrate`.
-7. Start the API with `npm run server:dev`.
-8. In another terminal, start the frontend with `npm run dev`.
+- `id` — UUID primary key.
+- `email` — required; a unique index on `lower(email)` prevents case-insensitive duplicates.
+- `password_hash` — required bcrypt hash; never returned by the API.
+- `created_at`, `updated_at` — timestamps.
 
-The API and migration runner load variables from the root `.env` file. Do not commit credentials or JWT secrets.
+### `glucose_readings`
 
-## API overview
+- `id` — UUID primary key.
+- `user_id` — required foreign key to `users.id`.
+- `reading_date` — required PostgreSQL date.
+- `time_slot` — one of the four named slots below.
+- `glucose_mg_dl` — integer constrained to 40–600 mg/dL.
+- `created_at`, `updated_at` — timestamps.
+- Unique `(user_id, reading_date, time_slot)` and an index on `(user_id, reading_date)`.
 
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` — authentication.
-- `POST /api/readings`, `GET /api/readings`, `GET /api/readings/:readingId`, `PUT /api/readings/:readingId`, `DELETE /api/readings/:readingId` — authenticated reading management.
-- `GET /api/reports/daily?date=YYYY-MM-DD` — selected day summary and readings.
-- `GET /api/reports/month-to-date?date=YYYY-MM-DD` — first day of selected month through selected date.
-- `GET /api/reports/previous-month?date=YYYY-MM-DD` — full calendar month before the selected date's month.
+A transaction-scoped advisory lock serializes reading writes per user, enforcing the maximum of four readings per day under concurrent requests.
 
-Report responses include highest, lowest, average rounded to one decimal, total count, and date boundaries. Empty reports return null high/low/average, a zero count, and an empty readings array. All report SQL is parameterized and scoped to the authenticated user.
+## Requirements
 
-## Verification
+- Node.js 22.12+ (the project uses Vite 8 and Vitest 4).
+- PostgreSQL 13+.
 
-- `npm test` runs the PostgreSQL-backed API integration suite and frontend interaction tests. The database connection variables must be set and the migrations applied first.
-- `npm run lint` checks JavaScript and JSX.
-- `npm run build` creates the production frontend bundle.
-- `npm audit` checks installed dependencies for known vulnerabilities.
+## PostgreSQL setup
 
-## Commands
+Create a database named `sweety` using pgAdmin or `psql`:
 
-- `npm run dev` — start the Vite frontend.
-- `npm run server:dev` — start the API with Node watch mode.
-- `npm run db:migrate` — apply pending SQL migrations.
+```powershell
+psql -U postgres -c "CREATE DATABASE sweety;"
+```
+
+Set these variables in the root `.env` file or in the process environment. Do not commit the file or share its values:
+
+- `DATABASE_URL` — PostgreSQL connection string, for example `postgresql://USER:PASSWORD@localhost:5432/sweety`.
+- `JWT_SECRET` — private random value at least 32 bytes long.
+- `PORT` — optional; defaults to `3001`.
+- `FRONTEND_ORIGIN` — optional; defaults to `http://localhost:5173`.
+- `SEED_EMAIL` — required only when running the demo seed script.
+- `SEED_PASSWORD` — required only when running the demo seed script; 8–72 UTF-8 bytes.
+
+The API and migration/seed scripts load the root `.env` using dotenv. `.env` files are ignored by Git.
+
+## Install and run
+
+```powershell
+npm install
+npm run db:migrate
+npm run server:dev
+```
+
+In a second terminal:
+
+```powershell
+npm run dev
+```
+
+Open the local URL printed by Vite. For a non-watch API start, use `npm run server:start`.
+
+## Demo seed
+
+Set `SEED_EMAIL` and `SEED_PASSWORD`, then run:
+
+```powershell
+npm run db:seed
+```
+
+The script creates the demo user if it does not exist and inserts sample readings for the previous three calendar days across all four time slots. It uses a transaction and skips readings already present for the same user/date/slot, so rerunning it does not duplicate sample rows. The script does not print the credentials.
+
+## Supported time slots
+
+1. Morning – Fasting (before breakfast)
+2. After breakfast – After eating
+3. After lunch – After eating
+4. After dinner – After eating
+
+## API reference
+
+All reading and report endpoints require the authentication cookie.
+
+### Authentication
+
+- `POST /api/auth/register` — JSON body: `{ "email": "...", "password": "..." }`; creates an account and signs in.
+- `POST /api/auth/login` — same body; returns a generic 401 for invalid credentials.
+- `POST /api/auth/logout` — clears the auth cookie; returns 204.
+- `GET /api/auth/me` — returns the signed-in user.
+
+### Readings
+
+- `POST /api/readings` — JSON body: `{ "readingDate": "YYYY-MM-DD", "timeSlot": "...", "glucoseMgDl": 120 }`; returns 201 with `{ reading }`.
+- `GET /api/readings?date=YYYY-MM-DD` — readings for one date.
+- `GET /api/readings?from=YYYY-MM-DD&to=YYYY-MM-DD` — inclusive date range; either bound can be omitted.
+- `GET /api/readings/:readingId` — one reading owned by the signed-in user.
+- `PUT /api/readings/:readingId` — same JSON body as create; replaces the reading fields.
+- `DELETE /api/readings/:readingId` — deletes an owned reading; returns 204.
+
+Validation requires a whole-number value from 40 to 600, a valid non-future date, one supported time slot, at most four readings per date, and no duplicate user/date/slot.
+
+### Reports
+
+Every report requires a `date=YYYY-MM-DD` query parameter and returns `{ report }` with highest, lowest, average rounded to one decimal, count, and date boundaries.
+
+- `GET /api/reports/daily?date=...` — selected date plus its individual readings.
+- `GET /api/reports/month-to-date?date=...` — first of the selected month up to and including the selected date.
+- `GET /api/reports/previous-month?date=...` — the complete calendar month before the selected date’s month.
+
+Queries use inclusive start and exclusive end boundaries. Empty reports return null highest/lowest/average, count `0`, and an empty readings list where details are included. All report queries are scoped to the authenticated user and use SQL parameters.
+
+## Tests and quality checks
+
+```powershell
+npm test
+npm run lint
+npm run build
+npm audit
+```
+
+`npm test` runs the PostgreSQL-backed API integration suite and the frontend interaction tests. Set `DATABASE_URL` and `JWT_SECRET`, and run migrations before testing. Integration tests create temporary accounts and readings and clean them up afterward.
+
+## Walkthrough and screenshots
+
+See [docs/demo-walkthrough.md](docs/demo-walkthrough.md) for a 2–3 minute narration outline and screenshot checklist. Capture the listed screens from a seeded, running app. Keep credentials and environment settings out of screenshots.
+
+## Known limitations
+
+- Reading trend charts and pagination are not included.
+- Time slots are fixed to the four values listed above.
+- Demo seed credentials must be supplied by the operator through environment variables.

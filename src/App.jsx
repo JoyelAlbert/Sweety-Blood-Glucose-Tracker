@@ -255,7 +255,7 @@ function ReadingFormPage() {
           <label htmlFor="time-slot">Time slot</label>
           <select id="time-slot" required value={timeSlot} onChange={(event) => setTimeSlot(event.target.value)}>{timeSlots.map((slot) => <option key={slot} value={slot}>{slot}</option>)}</select>
           <label htmlFor="glucose-value">Glucose value (mg/dL)</label>
-          <input id="glucose-value" type="number" inputMode="numeric" min="40" max="600" step="1" required value={glucoseMgDl} onChange={(event) => setGlucoseMgDl(event.target.value)} />
+          <input id="glucose-value" type="text" inputMode="numeric" autoComplete="off" maxLength="3" required value={glucoseMgDl} onChange={(event) => setGlucoseMgDl(event.target.value)} />
           {error && <p className="form-error" role="alert">{error}</p>}
           <div className="form-actions"><Link className="quiet-button button-link" to="/history">Cancel</Link><button className="primary-button" type="submit" disabled={submitting}>{submitting ? 'Saving…' : editing ? 'Save changes' : 'Save reading'}</button></div>
         </form>

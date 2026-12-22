@@ -11,12 +11,12 @@
     "server:dev": "node --watch server/src/index.js",
     "server:start": "node server/src/index.js",
     "db:migrate": "node server/src/db/migrate.js",
-    "test": "node server/test/application.integration.test.js"
+    "test": "node server/test/application.integration.test.js && vitest run"
   },
   "dependencies": {
     "bcrypt": "^6.0.0",
-    "cors": "^2.8.5",
     "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
     "dotenv": "^16.6.1",
     "express": "^5.1.0",
     "jsonwebtoken": "^9.0.2",
@@ -27,6 +27,10 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -34,6 +38,8 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
-    "vite": "^8.4.5"
+    "jsdom": "^31.3.0",
+    "vite": "^8.4.5",
+    "vitest": "^4.1.12"
   }
 }

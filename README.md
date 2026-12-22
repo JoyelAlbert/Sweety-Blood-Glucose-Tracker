@@ -36,10 +36,15 @@ The API and migration runner load variables from the root `.env` file. Do not co
 
 Report responses include highest, lowest, average rounded to one decimal, total count, and date boundaries. Empty reports return null high/low/average, a zero count, and an empty readings array. All report SQL is parameterized and scoped to the authenticated user.
 
+## Verification
+
+- `npm test` runs the PostgreSQL-backed API integration suite and frontend interaction tests. The database connection variables must be set and the migrations applied first.
+- `npm run lint` checks JavaScript and JSX.
+- `npm run build` creates the production frontend bundle.
+- `npm audit` checks installed dependencies for known vulnerabilities.
+
 ## Commands
 
 - `npm run dev` — start the Vite frontend.
 - `npm run server:dev` — start the API with Node watch mode.
 - `npm run db:migrate` — apply pending SQL migrations.
-- `npm run lint` — run ESLint.
-- `npm run build` — build the frontend for production.

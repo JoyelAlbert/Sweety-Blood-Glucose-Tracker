@@ -43,12 +43,12 @@ A transaction-scoped advisory lock serializes reading writes per user, enforcing
 Create a database named `sweety` using pgAdmin or `psql`:
 
 ```powershell
-psql -U postgres -c "CREATE DATABASE sweety;"
+psql -U postgres -c "CREATE DATABASE Sweety-Blood-Glucose;"
 ```
 
 Set these variables in the root `.env` file or in the process environment. Do not commit the file or share its values:
 
-- `DATABASE_URL` — PostgreSQL connection string, for example `postgresql://USER:PASSWORD@localhost:5432/sweety`.
+- `DATABASE_URL` — PostgreSQL connection string, for example `postgresql://USER:PASSWORD@localhost:5432/Sweety-Blood-Glucose`.
 - `JWT_SECRET` — private random value at least 32 bytes long.
 - `PORT` — optional; defaults to `3001`.
 - `FRONTEND_ORIGIN` — optional; defaults to `http://localhost:5173`.

@@ -56,7 +56,7 @@ function AuthPage({ mode, onAuthenticated }) {
         body: JSON.stringify({ email, password, role }),
       })
       onAuthenticated(user)
-      navigate(user.role === 'doctor_pending' ? '/doctor-pending' : '/dashboard', { replace: true })
+      navigate('/dashboard', { replace: true })
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -501,11 +501,10 @@ function AppRoutes() {
 
   return (
     <Routes>
-      <Route path="/" element={<Navigate to={!user ? '/login' : user.role === 'doctor_pending' ? '/doctor-pending' : '/dashboard'} replace />} />
-      <Route path="/login" element={user ? <Navigate to={user.role === 'doctor_pending' ? '/doctor-pending' : '/dashboard'} replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
-      <Route path="/register" element={user ? <Navigate to={user.role === 'doctor_pending' ? '/doctor-pending' : '/dashboard'} replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
-      <Route path="/doctor-pending" element={user?.role === 'doctor_pending' ? <main className="auth-shell"><section className="auth-card"><p className="eyebrow">DOCTOR ACCOUNT</p><h1>Verification pending</h1><p className="intro">Your doctor account is waiting for operator verification. Doctor tools will become available after your role is approved.</p><button className="quiet-button" onClick={async () => { await request('/api/auth/logout', { method: 'POST' }); setUser(null) }}>Log out</button></section></main> : <Navigate to="/dashboard" replace />} />
-      <Route path="/dashboard" element={user?.role === 'doctor' || user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}>{user.role === 'doctor' ? <DoctorPage /> : <DashboardPage />}</AppLayout> : user?.role === 'doctor_pending' ? <Navigate to="/doctor-pending" replace /> : <Navigate to="/login" replace />} />
+      <Route path="/" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
+      <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
+      <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
+      <Route path="/dashboard" element={user?.role === 'doctor' || user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}>{user.role === 'doctor' ? <DoctorPage /> : <DashboardPage />}</AppLayout> : <Navigate to="/login" replace />} />
       <Route path="/readings/new" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
       <Route path="/readings/:readingId/edit" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
       <Route path="/history" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><HistoryPage /></AppLayout> : <Navigate to="/dashboard" replace />} />

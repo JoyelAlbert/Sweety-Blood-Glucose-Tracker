@@ -60,26 +60,27 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
       '002_reading_time_slots.sql',
       '003_roles_appointments.sql',
       '004_pending_doctor_role.sql',
+      '005_activate_pending_doctors.sql',
     ])
 
     const primary = await register()
     const patientRole = await call('/api/auth/me', { cookie: primary.cookie })
     assert.equal(patientRole.payload.user.role, 'patient')
 
-    const pendingDoctorEmail = `pending-doctor-${randomUUID()}@example.test`
-    const pendingDoctorPassword = 'Pending-doctor-password-2026'
-    const pendingDoctor = await call('/api/auth/register', {
-      method: 'POST', body: { email: pendingDoctorEmail, password: pendingDoctorPassword, role: 'doctor' },
+    const newDoctorEmail = `new-doctor-${randomUUID()}@example.test`
+    const newDoctorPassword = 'New-doctor-password-2026'
+    const newDoctor = await call('/api/auth/register', {
+      method: 'POST', body: { email: newDoctorEmail, password: newDoctorPassword, role: 'doctor' },
     })
-    assert.equal(pendingDoctor.response.status, 201)
-    assert.equal(pendingDoctor.payload.user.role, 'doctor_pending')
-    createdUserIds.push(pendingDoctor.payload.user.id)
-    const pendingDoctorLogin = await call('/api/auth/login', {
-      method: 'POST', body: { email: pendingDoctorEmail, password: pendingDoctorPassword, role: 'doctor' },
+    assert.equal(newDoctor.response.status, 201)
+    assert.equal(newDoctor.payload.user.role, 'doctor')
+    createdUserIds.push(newDoctor.payload.user.id)
+    const newDoctorLogin = await call('/api/auth/login', {
+      method: 'POST', body: { email: newDoctorEmail, password: newDoctorPassword, role: 'doctor' },
     })
-    assert.equal(pendingDoctorLogin.payload.user.role, 'doctor_pending')
-    const pendingCookie = pendingDoctorLogin.response.headers.getSetCookie()[0].split(';')[0]
-    assert.equal((await call('/api/care/doctor/appointments', { cookie: pendingCookie })).response.status, 403)
+    assert.equal(newDoctorLogin.payload.user.role, 'doctor')
+    const newDoctorCookie = newDoctorLogin.response.headers.getSetCookie()[0].split(';')[0]
+    assert.equal((await call('/api/care/doctor/appointments', { cookie: newDoctorCookie })).response.status, 200)
     assert.equal((await call('/api/auth/login', {
       method: 'POST', body: { email: primary.email, password: primary.password, role: 'doctor' },
     })).response.status, 403)

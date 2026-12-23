@@ -58,7 +58,7 @@ router.post('/register', async (request, response, next) => {
   try {
     const normalizedEmail = email.trim().toLowerCase()
     const passwordHash = await bcrypt.hash(password, 12)
-    const assignedRole = role === 'doctor' ? 'doctor_pending' : 'patient'
+    const assignedRole = role
     const result = await pool.query(
       'INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id, email, role',
       [normalizedEmail, passwordHash, assignedRole],
@@ -93,8 +93,7 @@ router.post('/login', async (request, response, next) => {
     if (!passwordMatches) {
       return response.status(401).json({ error: { message: 'Email or password is incorrect' } })
     }
-    const pendingDoctorLogin = userRow.role === 'doctor_pending' && role === 'doctor'
-    if (role && userRow.role !== role && !pendingDoctorLogin) {
+    if (role && userRow.role !== role) {
       return response.status(403).json({ error: { message: `This account is registered as ${userRow.role}` } })
     }
     setAuthCookie(response, userRow.id)

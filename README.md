@@ -13,7 +13,7 @@ Sweety is a full-stack blood glucose tracker built with React, Express, and Post
 
 ## Database schema
 
-`users` stores UUID, unique case-insensitive email, bcrypt `password_hash`, role (`patient` or `doctor`), and timestamps. Existing users receive the `patient` role in migration 003. `glucose_readings` belongs to a user and stores date, one of four time slots, integer mg/dL value, and timestamps. Constraints enforce 40–600 mg/dL and one reading per user/date/slot. Per-user advisory transaction locks enforce the four-readings-per-day limit.
+`users` stores UUID, unique case-insensitive email, bcrypt `password_hash`, role (`patient`, `doctor_pending`, or `doctor`), and timestamps. Existing users receive the `patient` role in migration 003. Signup offers patient or doctor; doctor signup remains pending until operator verification. `glucose_readings` belongs to a user and stores date, one of four time slots, integer mg/dL value, and timestamps. Constraints enforce 40–600 mg/dL and one reading per user/date/slot. Per-user advisory transaction locks enforce the four-readings-per-day limit.
 
 `appointment_requests` stores patient, doctor, status, and timestamps. `doctor_patient_links` records accepted relationships. Doctor reading access requires a matching link; doctors cannot add, change, delete, or use patient report endpoints. Public registration always creates patients.
 

@@ -48,16 +48,20 @@ function setAuthCookie(response, userId) {
 }
 
 router.post('/register', async (request, response, next) => {
-  const { email, password } = request.body ?? {}
+  const { email, password, role = 'patient' } = request.body ?? {}
+  if (!['patient', 'doctor'].includes(role)) {
+    return response.status(400).json({ error: { message: 'Role must be patient or doctor' } })
+  }
   const validationError = validateCredentials(email, password)
   if (validationError) return response.status(400).json({ error: { message: validationError } })
 
   try {
     const normalizedEmail = email.trim().toLowerCase()
     const passwordHash = await bcrypt.hash(password, 12)
+    const assignedRole = role === 'doctor' ? 'doctor_pending' : 'patient'
     const result = await pool.query(
-      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, role',
-      [normalizedEmail, passwordHash],
+      'INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id, email, role',
+      [normalizedEmail, passwordHash, assignedRole],
     )
     const user = safeUser(result.rows[0])
     setAuthCookie(response, user.id)
@@ -71,7 +75,10 @@ router.post('/register', async (request, response, next) => {
 })
 
 router.post('/login', async (request, response, next) => {
-  const { email, password } = request.body ?? {}
+  const { email, password, role } = request.body ?? {}
+  if (role !== undefined && !['patient', 'doctor'].includes(role)) {
+    return response.status(400).json({ error: { message: 'Role must be patient or doctor' } })
+  }
   const validationError = validateCredentials(email, password)
   if (validationError) return response.status(400).json({ error: { message: validationError } })
 
@@ -85,6 +92,10 @@ router.post('/login', async (request, response, next) => {
     const passwordMatches = userRow ? await bcrypt.compare(password, userRow.password_hash) : false
     if (!passwordMatches) {
       return response.status(401).json({ error: { message: 'Email or password is incorrect' } })
+    }
+    const pendingDoctorLogin = userRow.role === 'doctor_pending' && role === 'doctor'
+    if (role && userRow.role !== role && !pendingDoctorLogin) {
+      return response.status(403).json({ error: { message: `This account is registered as ${userRow.role}` } })
     }
     setAuthCookie(response, userRow.id)
     return response.json({ user: safeUser(userRow) })

@@ -59,11 +59,30 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
       '001_initial_schema.sql',
       '002_reading_time_slots.sql',
       '003_roles_appointments.sql',
+      '004_pending_doctor_role.sql',
     ])
 
     const primary = await register()
     const patientRole = await call('/api/auth/me', { cookie: primary.cookie })
     assert.equal(patientRole.payload.user.role, 'patient')
+
+    const pendingDoctorEmail = `pending-doctor-${randomUUID()}@example.test`
+    const pendingDoctorPassword = 'Pending-doctor-password-2026'
+    const pendingDoctor = await call('/api/auth/register', {
+      method: 'POST', body: { email: pendingDoctorEmail, password: pendingDoctorPassword, role: 'doctor' },
+    })
+    assert.equal(pendingDoctor.response.status, 201)
+    assert.equal(pendingDoctor.payload.user.role, 'doctor_pending')
+    createdUserIds.push(pendingDoctor.payload.user.id)
+    const pendingDoctorLogin = await call('/api/auth/login', {
+      method: 'POST', body: { email: pendingDoctorEmail, password: pendingDoctorPassword, role: 'doctor' },
+    })
+    assert.equal(pendingDoctorLogin.payload.user.role, 'doctor_pending')
+    const pendingCookie = pendingDoctorLogin.response.headers.getSetCookie()[0].split(';')[0]
+    assert.equal((await call('/api/care/doctor/appointments', { cookie: pendingCookie })).response.status, 403)
+    assert.equal((await call('/api/auth/login', {
+      method: 'POST', body: { email: primary.email, password: primary.password, role: 'doctor' },
+    })).response.status, 403)
     const duplicate = await call('/api/auth/register', {
       method: 'POST', body: { email: primary.email.toUpperCase(), password: primary.password },
     })

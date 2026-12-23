@@ -13,7 +13,7 @@ Sweety is a full-stack blood glucose tracker built with React, Express, and Post
 
 ## Database schema
 
-`users` stores UUID, unique case-insensitive email, bcrypt `password_hash`, role (`patient` or `doctor`), and timestamps. Existing users receive the `patient` role in migration 003. Signup and login forms let the user choose Patient or Doctor; the login choice must match the account role. Both roles are active immediately after signup. Doctor signup is self-selected and is not independently verified by this app. Migration 005 activates any older pending doctor accounts. `glucose_readings` belongs to a user and stores date, one of four time slots, integer mg/dL value, and timestamps. Constraints enforce 40–600 mg/dL and one reading per user/date/slot. Per-user advisory transaction locks enforce the four-readings-per-day limit.
+`users` stores UUID, full name, unique case-insensitive email, bcrypt `password_hash`, role (`patient` or `doctor`), and timestamps. Existing users receive a temporary display name in migration 006 and the `patient` role in migration 003. Signup captures name, email, role, and password. Login captures email, role, and password; the selected role must match the account. Both roles are active immediately after signup. Doctor signup is self-selected and is not independently verified by this app. Migration 005 activates any older pending doctor accounts. `glucose_readings` belongs to a user and stores date, one of four time slots, integer mg/dL value, and timestamps. Constraints enforce 40–600 mg/dL and one reading per user/date/slot. Per-user advisory transaction locks enforce the four-readings-per-day limit.
 
 `appointment_requests` stores patient, doctor, status, and timestamps. `doctor_patient_links` records accepted relationships. Doctor reading access requires a matching link; doctors cannot add, change, delete, or use patient report endpoints. Public registration always creates patients.
 
@@ -51,6 +51,7 @@ Set `SEED_EMAIL` and `SEED_PASSWORD` and run `npm run db:seed`. This creates a p
 - `POST /api/auth/login` — JSON `{ "email": "...", "password": "...", "role": "patient" | "doctor" }`; selected role must match the account.
 - `POST /api/auth/logout` — clears HttpOnly cookie (204).
 - `GET /api/auth/me` — returns user ID, email, and role.
+- `DELETE /api/auth/me` — requires the current password, then deletes the account, readings, and appointment relationships.
 
 ### Readings (patients only)
 

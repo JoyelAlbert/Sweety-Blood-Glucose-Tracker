@@ -34,6 +34,7 @@ async function request(path, options = {}) {
 function AuthPage({ mode, onAuthenticated }) {
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
+  const [fullName, setFullName] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [role, setRole] = useState('patient')
@@ -53,7 +54,7 @@ function AuthPage({ mode, onAuthenticated }) {
     try {
       const { user } = await request(`/api/auth/${mode}`, {
         method: 'POST',
-        body: JSON.stringify({ email, password, role }),
+        body: JSON.stringify({ ...(isRegistering ? { fullName } : {}), email, password, role }),
       })
       onAuthenticated(user)
       navigate('/dashboard', { replace: true })
@@ -71,6 +72,7 @@ function AuthPage({ mode, onAuthenticated }) {
         <h1 id="auth-title">{isRegistering ? 'Create your account' : 'Welcome back'}</h1>
         <p className="intro">Keep your glucose readings organized in one place.</p>
         <form onSubmit={handleSubmit}>
+          {isRegistering && <><label htmlFor="full-name">Full name</label><input id="full-name" name="fullName" type="text" autoComplete="name" required minLength="2" maxLength="100" value={fullName} onChange={(event) => setFullName(event.target.value)} /></>}
           <label htmlFor="email">Email</label>
           <input id="email" name="email" type="email" autoComplete="email" required maxLength="254" value={email} onChange={(event) => setEmail(event.target.value)} />
           <label htmlFor="account-role">I am a</label>
@@ -130,6 +132,10 @@ function AppLayout({ user, onLogout, children }) {
   const navigate = useNavigate()
   const [loggingOut, setLoggingOut] = useState(false)
   const [logoutError, setLogoutError] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deletePassword, setDeletePassword] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [deleting, setDeleting] = useState(false)
 
   async function handleLogout() {
     setLogoutError('')
@@ -145,6 +151,18 @@ function AppLayout({ user, onLogout, children }) {
     }
   }
 
+  async function handleDeleteAccount(event) {
+    event.preventDefault()
+    setDeleteError('')
+    setDeleting(true)
+    try {
+      await request('/api/auth/me', { method: 'DELETE', body: JSON.stringify({ password: deletePassword }) })
+      onLogout()
+      navigate('/login', { replace: true })
+    } catch (error) { setDeleteError(error.message) }
+    finally { setDeleting(false) }
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -158,9 +176,10 @@ function AppLayout({ user, onLogout, children }) {
             <NavLink to="/care">Doctors</NavLink>
           </> : <NavLink to="/doctor">Patients</NavLink>}
         </nav>
-        <div className="account-actions"><span className="account-email">{user.email}</span><button className="quiet-button" type="button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? 'Logging out…' : 'Log out'}</button></div>
+        <div className="account-actions"><span className="account-email">{user.fullName || user.email}</span><button className="quiet-button" type="button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? 'Logging out…' : 'Log out'}</button><button className="text-button danger-text" type="button" onClick={() => { setDeletePassword(''); setDeleteError(''); setDeleteOpen(true) }}>Delete account</button></div>
       </header>
       {logoutError && <p className="form-error page-error" role="alert">{logoutError}</p>}
+      {deleteOpen && <div className="dialog-backdrop"><section className="auth-card delete-dialog" role="dialog" aria-modal="true" aria-labelledby="delete-title"><h2 id="delete-title">Delete your account?</h2><p className="intro">This permanently removes your account, readings, and care links. Enter your password to confirm.</p><form onSubmit={handleDeleteAccount}><label htmlFor="delete-password">Password</label><input id="delete-password" type="password" autoComplete="current-password" required value={deletePassword} onChange={(event) => setDeletePassword(event.target.value)} />{deleteError && <p role="alert" className="form-error">{deleteError}</p>}<div className="form-actions"><button type="button" className="quiet-button" onClick={() => setDeleteOpen(false)}>Cancel</button><button type="submit" className="danger-button" disabled={deleting}>{deleting ? 'Deleting…' : 'Permanently delete'}</button></div></form></section></div>}
       {children}
     </div>
   )

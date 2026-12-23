@@ -36,10 +36,11 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
     const password = 'Integration-test-password-2026'
     const result = await call('/api/auth/register', {
       method: 'POST',
-      body: { email, password },
+      body: { fullName: 'Phase Test Patient', email, password },
     })
     assert.equal(result.response.status, 201)
     assert.equal(typeof result.payload.user.id, 'string')
+    assert.equal(result.payload.user.fullName, 'Phase Test Patient')
     assert.equal(result.payload.user.password_hash, undefined)
     const cookieHeader = result.response.headers.getSetCookie()[0]
     assert.match(cookieHeader, /HttpOnly/i)
@@ -61,6 +62,7 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
       '003_roles_appointments.sql',
       '004_pending_doctor_role.sql',
       '005_activate_pending_doctors.sql',
+      '006_user_full_name.sql',
     ])
 
     const primary = await register()
@@ -70,7 +72,7 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
     const newDoctorEmail = `new-doctor-${randomUUID()}@example.test`
     const newDoctorPassword = 'New-doctor-password-2026'
     const newDoctor = await call('/api/auth/register', {
-      method: 'POST', body: { email: newDoctorEmail, password: newDoctorPassword, role: 'doctor' },
+      method: 'POST', body: { fullName: 'New Doctor', email: newDoctorEmail, password: newDoctorPassword, role: 'doctor' },
     })
     assert.equal(newDoctor.response.status, 201)
     assert.equal(newDoctor.payload.user.role, 'doctor')
@@ -85,7 +87,7 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
       method: 'POST', body: { email: primary.email, password: primary.password, role: 'doctor' },
     })).response.status, 403)
     const duplicate = await call('/api/auth/register', {
-      method: 'POST', body: { email: primary.email.toUpperCase(), password: primary.password },
+      method: 'POST', body: { fullName: 'Phase Test Patient', email: primary.email.toUpperCase(), password: primary.password },
     })
     assert.equal(duplicate.response.status, 409)
     const wrongPassword = await call('/api/auth/login', {
@@ -249,6 +251,21 @@ test('Phase 1â€“4 database, authentication, readings, and reports', async (
     assert.equal(logout.response.status, 204)
     assert.match(logout.response.headers.getSetCookie()[0], /^sweety_token=;.*Expires=Thu, 01 Jan 1970/i)
     assert.equal((await call('/api/auth/me')).response.status, 401)
+
+    const deleteUser = await register()
+    const deleteLogin = await call('/api/auth/login', {
+      method: 'POST', body: { email: deleteUser.email, password: deleteUser.password },
+    })
+    const deleteCookie = deleteLogin.response.headers.getSetCookie()[0].split(';')[0]
+    const deleteReading = await call('/api/readings', {
+      method: 'POST', cookie: deleteCookie,
+      body: { readingDate: '2025-07-01', timeSlot: slots[0], glucoseMgDl: 115 },
+    })
+    assert.equal(deleteReading.response.status, 201)
+    assert.equal((await call('/api/auth/me', { method: 'DELETE', cookie: deleteCookie, body: { password: 'wrong-password' } })).response.status, 401)
+    assert.equal((await call('/api/auth/me', { method: 'DELETE', cookie: deleteCookie, body: { password: deleteUser.password } })).response.status, 204)
+    assert.equal((await pool.query('SELECT id FROM users WHERE id = $1', [deleteUser.userId])).rowCount, 0)
+    assert.equal((await pool.query('SELECT id FROM glucose_readings WHERE user_id = $1', [deleteUser.userId])).rowCount, 0)
   } finally {
     if (createdUserIds.length > 0) {
       await pool.query('DELETE FROM glucose_readings WHERE user_id = ANY($1::uuid[])', [createdUserIds])

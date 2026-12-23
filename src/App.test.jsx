@@ -88,4 +88,25 @@ describe('reading frontend flows', () => {
     expect(await screen.findByRole('heading', { name: 'No readings yet' })).toBeInTheDocument()
     expect(screen.getByText('Add a reading to start building your history.')).toBeInTheDocument()
   })
+
+  it('submits full name, email, role, and password during signup', async () => {
+    window.history.pushState({}, '', '/register')
+    const user = userEvent.setup()
+    vi.stubGlobal('fetch', vi.fn((input) => {
+      const path = new URL(input, window.location.origin).pathname
+      if (path === '/api/auth/me') return Promise.resolve(response(401, { error: { message: 'Authentication required' } }))
+      if (path === '/api/auth/register') return Promise.resolve(response(201, { user: { id: 'patient-2', fullName: 'Test Patient', email: 'patient@example.test', role: 'patient' } }))
+      return Promise.resolve(response(404, { error: { message: 'Not found' } }))
+    }))
+    render(<App />)
+
+    await screen.findByRole('heading', { name: 'Create your account' })
+    await user.type(screen.getByLabelText('Full name'), 'Test Patient')
+    await user.type(screen.getByLabelText('Email'), 'patient@example.test')
+    await user.type(screen.getByLabelText('Password'), 'Patient-password-2026')
+    await user.type(screen.getByLabelText('Confirm password'), 'Patient-password-2026')
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    const signupCall = fetch.mock.calls.find(([path, options]) => path === '/api/auth/register' && options.method === 'POST')
+    expect(JSON.parse(signupCall[1].body)).toMatchObject({ fullName: 'Test Patient', email: 'patient@example.test', role: 'patient' })
+  })
 })

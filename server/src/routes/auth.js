@@ -29,8 +29,15 @@ function validateCredentials(email, password) {
   return null
 }
 
+function validateFullName(fullName) {
+  if (typeof fullName !== 'string') return 'Full name is required'
+  const normalized = fullName.trim().replace(/\s+/g, ' ')
+  if (normalized.length < 2 || normalized.length > 100) return 'Full name must be between 2 and 100 characters'
+  return null
+}
+
 function safeUser(row) {
-  return { id: row.id, email: row.email, role: row.role }
+  return { id: row.id, fullName: row.full_name, email: row.email, role: row.role }
 }
 
 function setAuthCookie(response, userId) {
@@ -48,7 +55,9 @@ function setAuthCookie(response, userId) {
 }
 
 router.post('/register', async (request, response, next) => {
-  const { email, password, role = 'patient' } = request.body ?? {}
+  const { fullName, email, password, role = 'patient' } = request.body ?? {}
+  const nameError = validateFullName(fullName)
+  if (nameError) return response.status(400).json({ error: { message: nameError } })
   if (!['patient', 'doctor'].includes(role)) {
     return response.status(400).json({ error: { message: 'Role must be patient or doctor' } })
   }
@@ -57,11 +66,12 @@ router.post('/register', async (request, response, next) => {
 
   try {
     const normalizedEmail = email.trim().toLowerCase()
+    const normalizedName = fullName.trim().replace(/\s+/g, ' ')
     const passwordHash = await bcrypt.hash(password, 12)
     const assignedRole = role
     const result = await pool.query(
-      'INSERT INTO users (email, password_hash, role) VALUES ($1, $2, $3) RETURNING id, email, role',
-      [normalizedEmail, passwordHash, assignedRole],
+      'INSERT INTO users (full_name, email, password_hash, role) VALUES ($1, $2, $3, $4) RETURNING id, full_name, email, role',
+      [normalizedName, normalizedEmail, passwordHash, assignedRole],
     )
     const user = safeUser(result.rows[0])
     setAuthCookie(response, user.id)
@@ -85,7 +95,7 @@ router.post('/login', async (request, response, next) => {
   try {
     const normalizedEmail = email.trim().toLowerCase()
     const result = await pool.query(
-      'SELECT id, email, password_hash, role FROM users WHERE lower(email) = $1 LIMIT 1',
+      'SELECT id, full_name, email, password_hash, role FROM users WHERE lower(email) = $1 LIMIT 1',
       [normalizedEmail],
     )
     const userRow = result.rows[0]
@@ -108,9 +118,33 @@ router.post('/logout', (_request, response) => {
   response.status(204).end()
 })
 
+router.delete('/me', requireAuth, async (request, response, next) => {
+  const { password } = request.body ?? {}
+  if (typeof password !== 'string' || password.length === 0) {
+    return response.status(400).json({ error: { message: 'Password confirmation is required' } })
+  }
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const account = await client.query('SELECT password_hash FROM users WHERE id = $1 FOR UPDATE', [request.user.id])
+    if (!account.rowCount || !(await bcrypt.compare(password, account.rows[0].password_hash))) {
+      await client.query('ROLLBACK')
+      return response.status(401).json({ error: { message: 'Password confirmation failed' } })
+    }
+    await client.query('DELETE FROM glucose_readings WHERE user_id = $1', [request.user.id])
+    await client.query('DELETE FROM users WHERE id = $1', [request.user.id])
+    await client.query('COMMIT')
+    response.clearCookie(cookieName, cookieOptions)
+    return response.status(204).end()
+  } catch (error) {
+    await client.query('ROLLBACK')
+    return next(error)
+  } finally { client.release() }
+})
+
 router.get('/me', requireAuth, async (request, response, next) => {
   try {
-    const result = await pool.query('SELECT id, email, role FROM users WHERE id = $1', [request.user.id])
+    const result = await pool.query('SELECT id, full_name, email, role FROM users WHERE id = $1', [request.user.id])
     if (result.rowCount === 0) {
       response.clearCookie(cookieName, cookieOptions)
       return response.status(401).json({ error: { message: 'Authentication required' } })

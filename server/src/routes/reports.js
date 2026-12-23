@@ -1,10 +1,12 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import { requireAuth } from '../middleware/require-auth.js'
+import { requireRole } from '../middleware/require-role.js'
 import { isValidReportDate } from '../reports/report-date-ranges.js'
 import { getReport } from '../reports/report-service.js'
 
 const router = Router()
 router.use(requireAuth)
+router.use(requireRole('patient'))
 
 function reportRoute(type) {
   return async (request, response, next) => {

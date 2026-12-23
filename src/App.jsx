@@ -145,9 +145,12 @@ function AppLayout({ user, onLogout, children }) {
         <Link className="brand" to="/dashboard">Sweety</Link>
         <nav className="main-nav" aria-label="Main navigation">
           <NavLink to="/dashboard">Dashboard</NavLink>
-          <NavLink to="/readings/new">Add reading</NavLink>
-          <NavLink to="/history">History</NavLink>
-          <NavLink to="/reports">Reports</NavLink>
+          {user.role === 'patient' ? <>
+            <NavLink to="/readings/new">Add reading</NavLink>
+            <NavLink to="/history">History</NavLink>
+            <NavLink to="/reports">Reports</NavLink>
+            <NavLink to="/care">Doctors</NavLink>
+          </> : <NavLink to="/doctor">Patients</NavLink>}
         </nav>
         <div className="account-actions"><span className="account-email">{user.email}</span><button className="quiet-button" type="button" onClick={handleLogout} disabled={loggingOut}>{loggingOut ? 'Logging out…' : 'Log out'}</button></div>
       </header>
@@ -269,18 +272,22 @@ function HistoryPage() {
   const [to, setTo] = useState('')
   const [result, setResult] = useState(null)
   const [deletingId, setDeletingId] = useState('')
-  const filterKey = `${from}|${to}`
+  const [page, setPage] = useState(1)
+  const pageSize = 10
+  const filterKey = `${from}|${to}|${page}`
 
   useEffect(() => {
     let active = true
     const params = new URLSearchParams()
     if (from) params.set('from', from)
     if (to) params.set('to', to)
+    params.set('page', String(page))
+    params.set('pageSize', String(pageSize))
     request(`/api/readings${params.size ? `?${params}` : ''}`)
-      .then(({ readings }) => { if (active) setResult({ filterKey, readings, error: '' }) })
-      .catch((requestError) => { if (active) setResult({ filterKey, readings: [], error: requestError.message }) })
+      .then((payload) => { if (active) setResult({ filterKey, readings: payload.readings, pagination: payload.pagination, error: '' }) })
+      .catch((requestError) => { if (active) setResult({ filterKey, readings: [], pagination: null, error: requestError.message }) })
     return () => { active = false }
-  }, [from, to, filterKey])
+  }, [from, to, page, filterKey])
 
   const currentResult = result?.filterKey === filterKey ? result : null
   const readings = currentResult?.readings ?? []
@@ -303,9 +310,9 @@ function HistoryPage() {
   return (
     <main className="page-content">
       <div className="page-heading"><div><p className="eyebrow">YOUR RECORDS</p><h1>Reading history</h1><p className="muted">Browse and manage your glucose readings.</p></div><Link className="primary-link" to="/readings/new">+ Add reading</Link></div>
-      <section className="panel filters-panel"><label>From<input type="date" max={todayString()} value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>To<input type="date" max={todayString()} value={to} onChange={(event) => setTo(event.target.value)} /></label><button type="button" className="quiet-button" onClick={() => { setFrom(''); setTo('') }}>Clear dates</button></section>
+      <section className="panel filters-panel"><label>From<input type="date" max={todayString()} value={from} onChange={(event) => { setPage(1); setFrom(event.target.value) }} /></label><label>To<input type="date" max={todayString()} value={to} onChange={(event) => { setPage(1); setTo(event.target.value) }} /></label><button type="button" className="quiet-button" onClick={() => { setPage(1); setFrom(''); setTo('') }}>Clear dates</button></section>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <section className="panel">{loading ? <p className="loading" role="status">Loading readings…</p> : <ReadingList readings={readings} onDelete={handleDelete} deletingId={deletingId} />}</section>
+      <section className="panel">{loading ? <p className="loading" role="status">Loading readings…</p> : <><ReadingList readings={readings} onDelete={handleDelete} deletingId={deletingId} />{currentResult.pagination?.totalPages > 1 && <div className="pagination"><button className="quiet-button" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><span>Page {page} of {currentResult.pagination.totalPages} · {currentResult.pagination.total} readings</span><button className="quiet-button" disabled={page >= currentResult.pagination.totalPages} onClick={() => setPage((value) => value + 1)}>Next</button></div>}</>}</section>
     </main>
   )
 }
@@ -359,6 +366,118 @@ function ReportCard({ title, report, showReadings }) {
   )
 }
 
+function CarePage() {
+  const [doctors, setDoctors] = useState([])
+  const [requests, setRequests] = useState([])
+  const [search, setSearch] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [busyId, setBusyId] = useState('')
+
+  useEffect(() => {
+    let active = true
+    Promise.all([request('/api/care/doctors'), request('/api/care/appointments')])
+      .then(([doctorResult, requestResult]) => {
+        if (active) {
+          setDoctors(doctorResult.doctors)
+          setRequests(requestResult.appointmentRequests)
+        }
+      })
+      .catch((requestError) => { if (active) setError(requestError.message) })
+    return () => { active = false }
+  }, [])
+
+  async function requestAppointment(doctor) {
+    setError('')
+    setMessage('')
+    setBusyId(doctor.id)
+    try {
+      const { appointmentRequest } = await request(`/api/care/appointments/${doctor.id}`, { method: 'POST' })
+      setRequests((current) => [{ ...appointmentRequest, doctorId: doctor.id, doctorEmail: doctor.email }, ...current])
+      setMessage('Appointment request sent.')
+    } catch (requestError) { setError(requestError.message) }
+    finally { setBusyId('') }
+  }
+
+  const filteredDoctors = doctors.filter((doctor) => doctor.email.toLowerCase().includes(search.toLowerCase()))
+  const latestByDoctor = new Map()
+  for (const item of requests) if (!latestByDoctor.has(item.doctorId)) latestByDoctor.set(item.doctorId, item)
+
+  return (
+    <main className="page-content">
+      <div className="page-heading"><div><p className="eyebrow">CARE TEAM</p><h1>Find a doctor</h1><p className="muted">Request an appointment to share your readings with a doctor.</p></div></div>
+      <section className="panel"><label className="search-label" htmlFor="doctor-search">Search doctors</label><input id="doctor-search" className="search-input" type="search" placeholder="Search by email" value={search} onChange={(event) => setSearch(event.target.value)} /></section>
+      {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-message" role="status">{message}</p>}
+      <section className="doctor-grid">{filteredDoctors.length ? filteredDoctors.map((doctor) => {
+        const appointment = latestByDoctor.get(doctor.id)
+        return <article className="panel doctor-card" key={doctor.id}><div><p className="eyebrow">DOCTOR</p><h2>{doctor.email}</h2>{appointment && <p className="muted">Request: {appointment.status}</p>}</div><button className="primary-button" disabled={busyId === doctor.id || appointment?.status === 'pending' || appointment?.status === 'accepted'} onClick={() => requestAppointment(doctor)}>{busyId === doctor.id ? 'Sending…' : appointment?.status === 'pending' ? 'Request pending' : appointment?.status === 'accepted' ? 'Connected' : 'Request appointment'}</button></article>
+      }) : <div className="panel empty-state"><h3>No doctors found</h3><p>Try a different search.</p></div>}</section>
+      <section className="panel"><div className="section-heading"><div><h2>Appointment requests</h2><p className="muted">Accepted doctors can view your readings. You continue to manage them.</p></div></div>{requests.length ? <ul className="simple-list">{requests.map((item) => <li key={item.id}><span>{item.doctorEmail}</span><strong className={`status-${item.status}`}>{item.status}</strong></li>)}</ul> : <p className="muted">No requests yet.</p>}</section>
+    </main>
+  )
+}
+
+function DoctorPage() {
+  const [requests, setRequests] = useState([])
+  const [patients, setPatients] = useState([])
+  const [selectedPatient, setSelectedPatient] = useState('')
+  const [readingsResult, setReadingsResult] = useState(null)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [busyId, setBusyId] = useState('')
+
+  const loadData = async () => {
+    const [requestResult, patientResult] = await Promise.all([
+      request('/api/care/doctor/appointments'), request('/api/care/doctor/patients'),
+    ])
+    setRequests(requestResult.appointmentRequests)
+    setPatients(patientResult.patients)
+  }
+
+  useEffect(() => {
+    let active = true
+    Promise.all([request('/api/care/doctor/appointments'), request('/api/care/doctor/patients')])
+      .then(([requestResult, patientResult]) => {
+        if (active) { setRequests(requestResult.appointmentRequests); setPatients(patientResult.patients) }
+      })
+      .catch((requestError) => { if (active) setError(requestError.message) })
+    return () => { active = false }
+  }, [])
+
+  async function decide(item, decision) {
+    setBusyId(item.id)
+    setError('')
+    setMessage('')
+    try {
+      await request(`/api/care/doctor/appointments/${item.id}`, { method: 'PATCH', body: JSON.stringify({ decision }) })
+      await loadData()
+      setMessage(`Appointment request ${decision}.`)
+    } catch (requestError) { setError(requestError.message) }
+    finally { setBusyId('') }
+  }
+
+  useEffect(() => {
+    if (!selectedPatient) return
+    let active = true
+    request(`/api/care/doctor/patients/${selectedPatient}/readings?page=1&pageSize=20`)
+      .then((result) => { if (active) setReadingsResult({ patientId: selectedPatient, ...result }) })
+      .catch((requestError) => { if (active) setError(requestError.message) })
+    return () => { active = false }
+  }, [selectedPatient])
+
+  const patientReadings = readingsResult?.patientId === selectedPatient ? readingsResult.readings : []
+  const patientPagination = readingsResult?.patientId === selectedPatient ? readingsResult.pagination : null
+
+  return (
+    <main className="page-content">
+      <div className="page-heading"><div><p className="eyebrow">DOCTOR WORKSPACE</p><h1>Patient dashboard</h1><p className="muted">Review requests and readings shared by connected patients.</p></div></div>
+      {error && <p className="form-error" role="alert">{error}</p>}{message && <p className="success-message" role="status">{message}</p>}
+      <section className="panel"><h2>Appointment requests</h2>{requests.filter((item) => item.status === 'pending').length ? <ul className="simple-list">{requests.filter((item) => item.status === 'pending').map((item) => <li key={item.id}><span>{item.patientEmail}</span><div className="request-actions"><button className="primary-button" disabled={busyId === item.id} onClick={() => decide(item, 'accepted')}>Accept</button><button className="quiet-button" disabled={busyId === item.id} onClick={() => decide(item, 'rejected')}>Reject</button></div></li>)}</ul> : <p className="muted">No pending requests.</p>}</section>
+      <section className="panel"><h2>Connected patients</h2>{patients.length ? <><label className="search-label" htmlFor="patient-select">Select a patient</label><select className="search-input" id="patient-select" value={selectedPatient} onChange={(event) => setSelectedPatient(event.target.value)}><option value="">Choose a patient</option>{patients.map((patient) => <option key={patient.id} value={patient.id}>{patient.email}</option>)}</select>{selectedPatient && <div className="doctor-reading-list"><h3>Shared readings</h3>{patientPagination && <p className="muted">Showing {patientReadings.length} of {patientPagination.total}</p>}<ReadingList readings={patientReadings} showActions={false} /></div>}</> : <p className="muted">Accepted patient requests will appear here.</p>}</section>
+    </main>
+  )
+}
+
 function AppRoutes() {
   const [user, setUser] = useState(null)
   const [checking, setChecking] = useState(true)
@@ -379,11 +498,13 @@ function AppRoutes() {
       <Route path="/" element={<Navigate to={user ? '/dashboard' : '/login'} replace />} />
       <Route path="/login" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="login" onAuthenticated={setUser} />} />
       <Route path="/register" element={user ? <Navigate to="/dashboard" replace /> : <AuthPage mode="register" onAuthenticated={setUser} />} />
-      <Route path="/dashboard" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}><DashboardPage /></AppLayout> : <Navigate to="/login" replace />} />
-      <Route path="/readings/new" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/login" replace />} />
-      <Route path="/readings/:readingId/edit" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/login" replace />} />
-      <Route path="/history" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}><HistoryPage /></AppLayout> : <Navigate to="/login" replace />} />
-      <Route path="/reports" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}><ReportsPage /></AppLayout> : <Navigate to="/login" replace />} />
+      <Route path="/dashboard" element={user ? <AppLayout user={user} onLogout={() => setUser(null)}>{user.role === 'doctor' ? <DoctorPage /> : <DashboardPage />}</AppLayout> : <Navigate to="/login" replace />} />
+      <Route path="/readings/new" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
+      <Route path="/readings/:readingId/edit" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><ReadingFormPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
+      <Route path="/history" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><HistoryPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
+      <Route path="/reports" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><ReportsPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
+      <Route path="/care" element={user?.role === 'patient' ? <AppLayout user={user} onLogout={() => setUser(null)}><CarePage /></AppLayout> : <Navigate to="/dashboard" replace />} />
+      <Route path="/doctor" element={user?.role === 'doctor' ? <AppLayout user={user} onLogout={() => setUser(null)}><DoctorPage /></AppLayout> : <Navigate to="/dashboard" replace />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   )

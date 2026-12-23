@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict'
+﻿import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import test from 'node:test'
@@ -6,13 +6,13 @@ import { app } from '../src/app.js'
 import { pool } from '../src/db/pool.js'
 
 const slots = [
-  'Morning – Fasting (before breakfast)',
-  'After breakfast – After eating',
-  'After lunch – After eating',
-  'After dinner – After eating',
+  'Morning \u2013 Fasting (before breakfast)',
+  'After breakfast \u2013 After eating',
+  'After lunch \u2013 After eating',
+  'After dinner \u2013 After eating',
 ]
 
-test('Phase 1–4 database, authentication, readings, and reports', async () => {
+test('Phase 1â€“4 database, authentication, readings, and reports', async () => {
   const server = app.listen(0)
   await once(server, 'listening')
   const baseUrl = `http://127.0.0.1:${server.address().port}`
@@ -58,9 +58,12 @@ test('Phase 1–4 database, authentication, readings, and reports', async () => 
     assert.deepEqual(migrations.rows.map((row) => row.migration_name), [
       '001_initial_schema.sql',
       '002_reading_time_slots.sql',
+      '003_roles_appointments.sql',
     ])
 
     const primary = await register()
+    const patientRole = await call('/api/auth/me', { cookie: primary.cookie })
+    assert.equal(patientRole.payload.user.role, 'patient')
     const duplicate = await call('/api/auth/register', {
       method: 'POST', body: { email: primary.email.toUpperCase(), password: primary.password },
     })
@@ -78,6 +81,21 @@ test('Phase 1–4 database, authentication, readings, and reports', async () => 
     assert.equal((await call('/api/readings')).response.status, 401)
 
     const secondUser = await register()
+    await pool.query("UPDATE users SET role = 'doctor' WHERE id = $1", [secondUser.userId])
+    const doctorLogin = await call('/api/auth/login', { method: 'POST', body: { email: secondUser.email, password: secondUser.password } })
+    assert.equal(doctorLogin.payload.user.role, 'doctor')
+    const doctorCookie = doctorLogin.response.headers.getSetCookie()[0].split(';')[0]
+    const doctors = await call('/api/care/doctors', { cookie: primary.cookie })
+    assert.equal(doctors.payload.doctors.some((doctor) => doctor.id === secondUser.userId), true)
+    const appointment = await call(`/api/care/appointments/${secondUser.userId}`, { method: 'POST', cookie: primary.cookie })
+    assert.equal(appointment.response.status, 201)
+    assert.equal((await call(`/api/care/doctor/patients/${primary.userId}/readings`, { cookie: doctorCookie })).response.status, 404)
+    const decision = await call(`/api/care/doctor/appointments/${appointment.payload.appointmentRequest.id}`, {
+      method: 'PATCH', cookie: doctorCookie, body: { decision: 'accepted' },
+    })
+    assert.equal(decision.response.status, 200)
+    assert.equal((await call('/api/care/doctor/patients', { cookie: primary.cookie })).response.status, 403)
+    assert.equal((await call('/api/readings', { cookie: doctorCookie })).response.status, 403)
     const fixture = [
       ['2025-05-01', slots[0], 100],
       ['2025-05-31', slots[3], 300],
@@ -95,6 +113,9 @@ test('Phase 1–4 database, authentication, readings, and reports', async () => 
       assert.equal(created.response.status, 201)
       readings.push(created.payload.reading)
     }
+    const sharedReadings = await call(`/api/care/doctor/patients/${primary.userId}/readings?pageSize=1`, { cookie: doctorCookie })
+    assert.equal(sharedReadings.payload.pagination.total, 6)
+    assert.equal(sharedReadings.payload.readings.length, 1)
 
     const invalidInputs = [
       { readingDate: '2025-06-10', timeSlot: slots[2], glucoseMgDl: 39 },
@@ -131,9 +152,16 @@ test('Phase 1–4 database, authentication, readings, and reports', async () => 
     )
 
     const otherUserRead = await call(`/api/readings/${readings[0].id}`, { cookie: secondUser.cookie })
-    assert.equal(otherUserRead.response.status, 404)
+    assert.equal(otherUserRead.response.status, 403)
     const otherUserList = await call('/api/readings?date=2025-05-01', { cookie: secondUser.cookie })
-    assert.deepEqual(otherUserList.payload.readings, [])
+    assert.equal(otherUserList.response.status, 403)
+    const pageOne = await call('/api/readings?date=2025-06-10&page=1&pageSize=1', { cookie: primary.cookie })
+    const pageTwo = await call('/api/readings?date=2025-06-10&page=2&pageSize=1', { cookie: primary.cookie })
+    assert.equal(pageOne.payload.pagination.total, 2)
+    assert.equal(pageOne.payload.pagination.totalPages, 2)
+    assert.equal(pageOne.payload.readings.length, 1)
+    assert.equal(pageTwo.payload.readings.length, 1)
+    assert.notEqual(pageOne.payload.readings[0].id, pageTwo.payload.readings[0].id)
 
     const daily = await call('/api/reports/daily?date=2025-06-10', { cookie: authCookie })
     assert.deepEqual(
@@ -210,3 +238,5 @@ test('Phase 1–4 database, authentication, readings, and reports', async () => 
     await pool.end()
   }
 })
+
+

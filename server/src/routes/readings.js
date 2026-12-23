@@ -1,10 +1,12 @@
-import { Router } from 'express'
+﻿import { Router } from 'express'
 import { requireAuth } from '../middleware/require-auth.js'
+import { requireRole } from '../middleware/require-role.js'
 import * as service from '../readings/reading-service.js'
 import { validateDateFilter, validateReadingInput } from '../readings/reading-validation.js'
 
 const router = Router()
 router.use(requireAuth)
+router.use(requireRole('patient'))
 
 function validateId(readingId) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(readingId)
@@ -23,6 +25,11 @@ router.post('/', async (request, response, next) => {
 
 router.get('/', async (request, response, next) => {
   const { date, from, to } = request.query
+  const page = request.query.page === undefined ? 1 : Number(request.query.page)
+  const pageSize = request.query.pageSize === undefined ? 20 : Number(request.query.pageSize)
+  if (!Number.isInteger(page) || page < 1 || !Number.isInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+    return response.status(400).json({ error: { message: 'page must be positive and pageSize must be between 1 and 100' } })
+  }
   if (date !== undefined && (!validateDateFilter(date) || from !== undefined || to !== undefined)) {
     return response.status(400).json({ error: { message: 'Use a valid date filter or a from/to date range' } })
   }
@@ -33,8 +40,8 @@ router.get('/', async (request, response, next) => {
     return response.status(400).json({ error: { message: 'The from date must not be after the to date' } })
   }
   try {
-    const readings = await service.listReadings(request.user.id, { date, from, to })
-    return response.json({ readings })
+    const result = await service.listReadings(request.user.id, { date, from, to, page, pageSize })
+    return response.json(result)
   } catch (error) {
     return next(error)
   }

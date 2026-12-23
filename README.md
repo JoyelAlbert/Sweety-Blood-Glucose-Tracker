@@ -1,63 +1,28 @@
 ﻿# Sweety — Blood Glucose Tracker
 
-Sweety is a full-stack blood glucose tracker built with React, Express, and PostgreSQL. Users can register, log in, manage readings, and review daily and monthly summaries.
+Sweety is a full-stack blood glucose tracker built with React, Express, and PostgreSQL. Patients manage glucose readings; doctors can review records only after an accepted appointment request.
 
 ## Architecture
 
-- `src/` — React UI, client-side routes, forms, history, and report views.
-- `server/src/routes/` — authentication, reading, and report HTTP endpoints.
+- `src/` — React UI, patient and doctor dashboards, forms, history, and report views.
+- `server/src/routes/` — authentication, reading, reporting, and care APIs.
 - `server/src/readings/` and `server/src/reports/` — validation, business rules, and data access.
 - `server/src/db/` — PostgreSQL pool, migration runner, and demo seed script.
 - `server/migrations/` — ordered PostgreSQL schema migrations.
-- Vite proxies `/api` requests to the Express API during local development.
-- Passwords are bcrypt hashes. JWTs are signed and sent in an HttpOnly cookie.
+- `compose.yaml` builds/starts PostgreSQL, API, and Nginx frontend services.
 
 ## Database schema
 
-### `users`
+`users` stores UUID, unique case-insensitive email, bcrypt `password_hash`, role (`patient` or `doctor`), and timestamps. Existing users receive the `patient` role in migration 003. `glucose_readings` belongs to a user and stores date, one of four time slots, integer mg/dL value, and timestamps. Constraints enforce 40–600 mg/dL and one reading per user/date/slot. Per-user advisory transaction locks enforce the four-readings-per-day limit.
 
-- `id` — UUID primary key.
-- `email` — required; a unique index on `lower(email)` prevents case-insensitive duplicates.
-- `password_hash` — required bcrypt hash; never returned by the API.
-- `created_at`, `updated_at` — timestamps.
+`appointment_requests` stores patient, doctor, status, and timestamps. `doctor_patient_links` records accepted relationships. Doctor reading access requires a matching link; doctors cannot add, change, delete, or use patient report endpoints. Public registration always creates patients.
 
-### `glucose_readings`
+## Requirements and local setup
 
-- `id` — UUID primary key.
-- `user_id` — required foreign key to `users.id`.
-- `reading_date` — required PostgreSQL date.
-- `time_slot` — one of the four named slots below.
-- `glucose_mg_dl` — integer constrained to 40–600 mg/dL.
-- `created_at`, `updated_at` — timestamps.
-- Unique `(user_id, reading_date, time_slot)` and an index on `(user_id, reading_date)`.
+- Node.js 22.12+ and PostgreSQL 13+.
+- Root `.env` is loaded by the API and DB scripts. Never commit its credentials.
 
-A transaction-scoped advisory lock serializes reading writes per user, enforcing the maximum of four readings per day under concurrent requests.
-
-## Requirements
-
-- Node.js 22.12+ (the project uses Vite 8 and Vitest 4).
-- PostgreSQL 13+.
-
-## PostgreSQL setup
-
-Create a database named `sweety` using pgAdmin or `psql`:
-
-```powershell
-psql -U postgres -c "CREATE DATABASE Sweety-Blood-Glucose;"
-```
-
-Set these variables in the root `.env` file or in the process environment. Do not commit the file or share its values:
-
-- `DATABASE_URL` — PostgreSQL connection string, for example `postgresql://USER:PASSWORD@localhost:5432/Sweety-Blood-Glucose`.
-- `JWT_SECRET` — private random value at least 32 bytes long.
-- `PORT` — optional; defaults to `3001`.
-- `FRONTEND_ORIGIN` — optional; defaults to `http://localhost:5173`.
-- `SEED_EMAIL` — required only when running the demo seed script.
-- `SEED_PASSWORD` — required only when running the demo seed script; 8–72 UTF-8 bytes.
-
-The API and migration/seed scripts load the root `.env` using dotenv. `.env` files are ignored by Git.
-
-## Install and run
+Set `DATABASE_URL`, `JWT_SECRET` (at least 32 bytes), and optionally `PORT` (default 3001), `FRONTEND_ORIGIN` (default `http://localhost:5173`). Then:
 
 ```powershell
 npm install
@@ -65,23 +30,11 @@ npm run db:migrate
 npm run server:dev
 ```
 
-In a second terminal:
-
-```powershell
-npm run dev
-```
-
-Open the local URL printed by Vite. For a non-watch API start, use `npm run server:start`.
+In another terminal run `npm run dev`.
 
 ## Demo seed
 
-Set `SEED_EMAIL` and `SEED_PASSWORD`, then run:
-
-```powershell
-npm run db:seed
-```
-
-The script creates the demo user if it does not exist and inserts sample readings for the previous three calendar days across all four time slots. It uses a transaction and skips readings already present for the same user/date/slot, so rerunning it does not duplicate sample rows. The script does not print the credentials.
+Set `SEED_EMAIL` and `SEED_PASSWORD` and run `npm run db:seed`. This creates a patient and idempotently seeds readings for the previous three days. To provision a doctor account, also set both `SEED_DOCTOR_EMAIL` and `SEED_DOCTOR_PASSWORD`. Doctor role is never available from public registration. Seed credentials are not printed.
 
 ## Supported time slots
 
@@ -92,35 +45,48 @@ The script creates the demo user if it does not exist and inserts sample reading
 
 ## API reference
 
-All reading and report endpoints require the authentication cookie.
-
 ### Authentication
 
-- `POST /api/auth/register` — JSON body: `{ "email": "...", "password": "..." }`; creates an account and signs in.
-- `POST /api/auth/login` — same body; returns a generic 401 for invalid credentials.
-- `POST /api/auth/logout` — clears the auth cookie; returns 204.
-- `GET /api/auth/me` — returns the signed-in user.
+- `POST /api/auth/register`, `POST /api/auth/login` — JSON `{ "email": "...", "password": "..." }`.
+- `POST /api/auth/logout` — clears HttpOnly cookie (204).
+- `GET /api/auth/me` — returns user ID, email, and role.
 
-### Readings
+### Readings (patients only)
 
-- `POST /api/readings` — JSON body: `{ "readingDate": "YYYY-MM-DD", "timeSlot": "...", "glucoseMgDl": 120 }`; returns 201 with `{ reading }`.
-- `GET /api/readings?date=YYYY-MM-DD` — readings for one date.
-- `GET /api/readings?from=YYYY-MM-DD&to=YYYY-MM-DD` — inclusive date range; either bound can be omitted.
-- `GET /api/readings/:readingId` — one reading owned by the signed-in user.
-- `PUT /api/readings/:readingId` — same JSON body as create; replaces the reading fields.
-- `DELETE /api/readings/:readingId` — deletes an owned reading; returns 204.
+- `POST /api/readings` — JSON `{ "readingDate": "YYYY-MM-DD", "timeSlot": "...", "glucoseMgDl": 120 }`.
+- `GET /api/readings?date=YYYY-MM-DD&page=1&pageSize=20` — date-filtered paginated list.
+- `GET /api/readings?from=YYYY-MM-DD&to=YYYY-MM-DD&page=1&pageSize=20` — inclusive date range, optional bounds.
+- `GET /api/readings/:readingId`, `PUT /api/readings/:readingId`, `DELETE /api/readings/:readingId` — patient-owned CRUD.
 
-Validation requires a whole-number value from 40 to 600, a valid non-future date, one supported time slot, at most four readings per date, and no duplicate user/date/slot.
+List responses return `{ readings, pagination: { page, pageSize, total, totalPages } }`. Page size is 1–100. Reading validation requires a whole-number value from 40 to 600 mg/dL, valid non-future date, supported slot, no duplicate slot, and maximum four readings per day.
 
-### Reports
+### Reports (patients only)
 
-Every report requires a `date=YYYY-MM-DD` query parameter and returns `{ report }` with highest, lowest, average rounded to one decimal, count, and date boundaries.
+- `GET /api/reports/daily?date=YYYY-MM-DD` — selected date and details.
+- `GET /api/reports/month-to-date?date=YYYY-MM-DD` — first of month through selected date.
+- `GET /api/reports/previous-month?date=YYYY-MM-DD` — preceding full calendar month.
 
-- `GET /api/reports/daily?date=...` — selected date plus its individual readings.
-- `GET /api/reports/month-to-date?date=...` — first of the selected month up to and including the selected date.
-- `GET /api/reports/previous-month?date=...` — the complete calendar month before the selected date’s month.
+Reports include high, low, average to one decimal, count, and date boundaries. SQL is parameterized and scoped to the patient.
 
-Queries use inclusive start and exclusive end boundaries. Empty reports return null highest/lowest/average, count `0`, and an empty readings list where details are included. All report queries are scoped to the authenticated user and use SQL parameters.
+### Doctor and patient access
+
+- `GET /api/care/doctors` — patient doctor directory; search is performed in the UI.
+- `POST /api/care/appointments/:doctorId` — patient sends a request.
+- `GET /api/care/appointments` — patient sees request status.
+- `GET /api/care/doctor/appointments` — doctor sees requests sent to them.
+- `PATCH /api/care/doctor/appointments/:requestId` — doctor accepts/rejects a pending request.
+- `GET /api/care/doctor/patients` — accepted patients.
+- `GET /api/care/doctor/patients/:patientId/readings?page=1&pageSize=20` — paginated readings, only for linked patients.
+
+## Docker Compose
+
+Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `JWT_SECRET` in the process environment, then:
+
+```powershell
+docker compose up --build
+```
+
+The web UI is at `http://localhost:8080` (override with `APP_PORT`). API startup waits for PostgreSQL health and applies migrations. The named `postgres-data` volume persists DB data. `docker compose down` keeps it; `docker compose down -v` deletes it.
 
 ## Tests and quality checks
 
@@ -131,14 +97,6 @@ npm run build
 npm audit
 ```
 
-`npm test` runs the PostgreSQL-backed API integration suite and the frontend interaction tests. Set `DATABASE_URL` and `JWT_SECRET`, and run migrations before testing. Integration tests create temporary accounts and readings and clean them up afterward.
+`npm test` runs the PostgreSQL-backed API integration suite and frontend interaction tests. Set `DATABASE_URL`/`JWT_SECRET` and apply migrations first. Integration tests create and clean up temporary records.
 
-## Walkthrough and screenshots
-
-See [docs/demo-walkthrough.md](docs/demo-walkthrough.md) for a 2–3 minute narration outline and screenshot checklist. Capture the listed screens from a seeded, running app. Keep credentials and environment settings out of screenshots.
-
-## Known limitations
-
-- Reading trend charts and pagination are not included.
-- Time slots are fixed to the four values listed above.
-- Demo seed credentials must be supplied by the operator through environment variables.
+See [docs/demo-walkthrough.md](docs/demo-walkthrough.md) for the 2–3 minute demo outline and screenshot checklist.

@@ -14,7 +14,7 @@ function response(status, payload) {
 function setAuthenticatedFetch(extraHandler = () => response(404, { error: { message: 'Not found' } })) {
   vi.stubGlobal('fetch', vi.fn((input, options = {}) => {
     const path = new URL(input, window.location.origin).pathname
-    if (path === '/api/auth/me') return Promise.resolve(response(200, { user: { id: 'user-1', email: 'test@example.test' } }))
+    if (path === '/api/auth/me') return Promise.resolve(response(200, { user: { id: 'user-1', email: 'test@example.test', role: 'patient' } }))
     return Promise.resolve(extraHandler(path, options))
   }))
 }

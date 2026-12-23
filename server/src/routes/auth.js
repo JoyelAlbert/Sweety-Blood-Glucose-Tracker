@@ -30,7 +30,7 @@ function validateCredentials(email, password) {
 }
 
 function safeUser(row) {
-  return { id: row.id, email: row.email }
+  return { id: row.id, email: row.email, role: row.role }
 }
 
 function setAuthCookie(response, userId) {
@@ -56,7 +56,7 @@ router.post('/register', async (request, response, next) => {
     const normalizedEmail = email.trim().toLowerCase()
     const passwordHash = await bcrypt.hash(password, 12)
     const result = await pool.query(
-      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email',
+      'INSERT INTO users (email, password_hash) VALUES ($1, $2) RETURNING id, email, role',
       [normalizedEmail, passwordHash],
     )
     const user = safeUser(result.rows[0])
@@ -78,7 +78,7 @@ router.post('/login', async (request, response, next) => {
   try {
     const normalizedEmail = email.trim().toLowerCase()
     const result = await pool.query(
-      'SELECT id, email, password_hash FROM users WHERE lower(email) = $1 LIMIT 1',
+      'SELECT id, email, password_hash, role FROM users WHERE lower(email) = $1 LIMIT 1',
       [normalizedEmail],
     )
     const userRow = result.rows[0]
@@ -100,7 +100,7 @@ router.post('/logout', (_request, response) => {
 
 router.get('/me', requireAuth, async (request, response, next) => {
   try {
-    const result = await pool.query('SELECT id, email FROM users WHERE id = $1', [request.user.id])
+    const result = await pool.query('SELECT id, email, role FROM users WHERE id = $1', [request.user.id])
     if (result.rowCount === 0) {
       response.clearCookie(cookieName, cookieOptions)
       return response.status(401).json({ error: { message: 'Authentication required' } })

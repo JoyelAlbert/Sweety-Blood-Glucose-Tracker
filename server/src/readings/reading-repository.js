@@ -31,6 +31,14 @@ export async function findMany(client, userId, filters) {
     values.push(filters.to)
     conditions.push(`reading_date <= $${values.length}::date`)
   }
+  const countResult = await client.query(
+    `SELECT count(*)::integer AS total FROM glucose_readings WHERE ${conditions.join(' AND ')}`,
+    values,
+  )
+  const total = countResult.rows[0].total
+  const page = filters.page ?? 1
+  const pageSize = filters.pageSize ?? 20
+  const pagedValues = [...values, pageSize, (page - 1) * pageSize]
   const result = await client.query(
     `SELECT ${readingColumns}
      FROM glucose_readings
@@ -41,10 +49,11 @@ export async function findMany(client, userId, filters) {
          WHEN 'After breakfast – After eating' THEN 2
          WHEN 'After lunch – After eating' THEN 3
          WHEN 'After dinner – After eating' THEN 4
-       END ASC`,
-    values,
+       END ASC
+     LIMIT $${pagedValues.length - 1} OFFSET $${pagedValues.length}`,
+    pagedValues,
   )
-  return result.rows
+  return { readings: result.rows, pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) } }
 }
 
 export async function insert(client, userId, reading) {

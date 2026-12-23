@@ -5,9 +5,18 @@ import pg from 'pg'
 const { Client } = pg
 const migrationsDirectory = new URL('../../migrations/', import.meta.url)
 const connectionString = process.env.DATABASE_URL
-if (!connectionString) throw new Error('DATABASE_URL must be set before running migrations')
+const clientOptions = connectionString ? { connectionString } : {
+  host: process.env.DB_HOST,
+  port: Number(process.env.DB_PORT ?? 5432),
+  database: process.env.DB_NAME,
+  user: process.env.DB_USER,
+  password: process.env.DB_PASSWORD,
+}
+if (!connectionString && !(clientOptions.host && clientOptions.database && clientOptions.user && clientOptions.password)) {
+  throw new Error('Set DATABASE_URL or DB_HOST, DB_NAME, DB_USER, and DB_PASSWORD before running migrations')
+}
 
-const client = new Client({ connectionString })
+const client = new Client(clientOptions)
 try {
   await client.connect()
   await client.query(`

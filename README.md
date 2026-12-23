@@ -4,7 +4,12 @@ Sweety is a full-stack blood glucose tracker built with React, Express, and Post
 
 ## Architecture
 
-- `src/` — React UI, patient and doctor dashboards, forms, history, and report views.
+- `src/App.jsx` — React route declarations and session check; `src/main.jsx` mounts the app inside `BrowserRouter`.
+- `src/auth/` — sign-in and registration page.
+- `src/components/` — shared app layout, reading list, and metric display.
+- `src/lib/api.js` — shared API request helper, date helper, and supported reading slots.
+- `src/pages/` — dashboard, reading form/history, reports, doctor search/care, and doctor workspace pages.
+- `src/` — global and component styling plus frontend tests.
 - `server/src/routes/` — authentication, reading, reporting, and care APIs.
 - `server/src/readings/` and `server/src/reports/` — validation, business rules, and data access.
 - `server/src/db/` — PostgreSQL pool, migration runner, and demo seed script.
@@ -22,7 +27,7 @@ Sweety is a full-stack blood glucose tracker built with React, Express, and Post
 - Node.js 22.12+ and PostgreSQL 13+.
 - Root `.env` is loaded by the API and DB scripts. Never commit its credentials.
 
-Set `DATABASE_URL`, `JWT_SECRET` (at least 32 bytes), and optionally `PORT` (default 3001), `FRONTEND_ORIGIN` (default `http://localhost:5173`). Then:
+Copy `.env.example` to `.env`, then set `DATABASE_URL`, `JWT_SECRET` (at least 32 bytes), and optionally `PORT` (default 3001), `FRONTEND_ORIGIN` (default `http://localhost:5173`). Then:
 
 ```powershell
 npm install
@@ -82,7 +87,7 @@ Reports include high, low, average to one decimal, count, and date boundaries. S
 
 ## Docker Compose
 
-Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `JWT_SECRET` in the process environment, then:
+Set `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `JWT_SECRET` in `.env` (the example file lists the variable names), then:
 
 ```powershell
 docker compose up --build
@@ -100,5 +105,7 @@ npm audit
 ```
 
 `npm test` runs the PostgreSQL-backed API integration suite and frontend interaction tests. Set `DATABASE_URL`/`JWT_SECRET` and apply migrations first. Integration tests create and clean up temporary records.
+
+For a phase-by-phase assessment explanation and a file-by-file architecture guide, see [docs/assessment-guide.md](docs/assessment-guide.md).
 
 See [docs/demo-walkthrough.md](docs/demo-walkthrough.md) for the 2–3 minute demo outline and screenshot checklist.
